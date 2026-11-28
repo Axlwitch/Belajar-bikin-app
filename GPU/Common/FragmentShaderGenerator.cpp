@@ -572,32 +572,61 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 			// Normal model dari v_4 (diisi VS), normal dunia dari turunan v_2.
 			// Turunan dihitung sebelum percabangan supaya valid (uniform control flow).
 			p.C(R"GLSL(
-#define X_DIR    vec3(0.4, 0.8, 0.3)
-#define X_COLOR  vec3(1.0, 0.95, 0.85)
-#define X_SKY    vec3(0.55, 0.60, 0.70)
-#define X_GROUND vec3(0.25, 0.22, 0.20)
-#define X_POS    vec3(0.0, 250.0, -405.0)
-#define X_FADE_NEAR 800.0
-#define X_FADE_FAR  2500.0
+// ===== x : LIGHTING BERSAMA UNTUK SEMUA DRAW 3D (flag != 0) =====
+// Semua pengaturan x ada di #define di bawah ini. Ubah manual di kode, atau kalau mau pakai slider,
+// ganti nilainya dengan uniform, mis.  #define X_SUN u_setting.z  (fx_settings.txt tidak perlu diubah).
+// Arah cahaya & normal = world space. Posisi lampu titik = view space (v_2 model tidak valid).
+// Efek khusus per flag (mis. flag 1) TIDAK ada di sini: taruh sendiri di main() sebelum baris x.
+
+// -- umum --
+#define X_AMOUNT       0.85                // kekuatan x: 0 = mati, 1 = penuh
+#define X_AMOUNT_FLAG1 X_AMOUNT            // override kekuatan untuk flag 1 (draw ber-normal)
+#define X_AMOUNT_FLAG2 X_AMOUNT            // override kekuatan untuk flag 2 (draw tanpa normal)
+#define X_UP_AXIS      1                   // sumbu "atas" dunia game: 0 = X, 1 = Y, 2 = Z
+
+// -- matahari + ambient langit/tanah --
+#define X_DIR    vec3(0.4, 0.8, 0.3)       // arah cahaya matahari (world space)
+#define X_COLOR  vec3(1.0, 0.95, 0.85)     // warna cahaya
+#define X_SUN    0.75                      // kekuatan matahari
+#define X_SKY    vec3(0.45, 0.48, 0.55)    // ambient atas
+#define X_GROUND vec3(0.20, 0.18, 0.16)    // ambient bawah
+
+// -- lampu titik (posisi view space; X_POINT 0 = mati) --
+#define X_POINT  0.35                      // kekuatan lampu titik
+#define X_POS    vec3(0.0, 250.0, -405.0)  // posisi lampu (VIEW space, di atas karakter)
+#define X_POINT_K 0.00001                  // makin besar = lampu makin sempit (sesuaikan skala game)
+#define X_FADE_NEAR 800.0                  // jarak kamera mulai memudarkan lampu titik
+#define X_FADE_FAR  2500.0                 // jarak kamera lampu titik hilang total
+
+// Normal world: dari v_4 kalau draw punya normal (v_4.w = 1, diisi VS), selain itu dari turunan posisi world.
+// Turunan dihitung sebelum percabangan supaya valid (uniform control flow).
+highp vec3 xUpVec() {
+  return vec3(float(X_UP_AXIS == 0), float(X_UP_AXIS == 1), float(X_UP_AXIS == 2));
+}
+
 highp vec3 xNormal() {
   highp vec3 n  = cross(dFdx(v_2.xyz), dFdy(v_2.xyz));
   highp vec3 nv = cross(dFdx(v_3.xyz), dFdy(v_3.xyz));
-  if (flag == 1) {
+  if (v_4.w > 0.5) {
     highp float l = dot(v_4.xyz, v_4.xyz);
-    return l > 0.0 ? v_4.xyz * inversesqrt(l) : vec3(0.0, 1.0, 0.0);
+    return l > 0.0 ? v_4.xyz * inversesqrt(l) : xUpVec();
   }
   if (dot(nv, v_3.xyz) > 0.0) n = -n;
   highp float l2 = dot(n, n);
-  return l2 > 0.0 ? n * inversesqrt(l2) : vec3(0.0, 1.0, 0.0);
+  return l2 > 0.0 ? n * inversesqrt(l2) : xUpVec();
 }
+
 highp vec3 xLight(highp vec3 Nw, highp vec3 Pw) {
-  highp vec3 amb = mix(X_GROUND, X_SKY, Nw.y * 0.5 + 0.5);
+  highp vec3 amb = mix(X_GROUND, X_SKY, dot(Nw, xUpVec()) * 0.5 + 0.5);
   highp float d = max(dot(Nw, normalize(X_DIR)), 0.0);
   highp float dist = length(X_POS - Pw);
-  highp float att = 1.0 / (1.0 + 0.00001 * dist * dist);
+  highp float att = 1.0 / (1.0 + X_POINT_K * dist * dist);
   att *= 1.0 - smoothstep(X_FADE_NEAR, X_FADE_FAR, length(v_3.xyz));
-  return amb + X_COLOR * d + X_COLOR * att * 0.5;
+  highp vec3 l = amb + X_COLOR * d * X_SUN + X_COLOR * att * X_POINT;
+  highp float amt = (flag == 1) ? X_AMOUNT_FLAG1 : ((flag == 2) ? X_AMOUNT_FLAG2 : X_AMOUNT);
+  return mix(vec3(1.0), l, clamp(amt, 0.0, 1.0));
 }
+
 )GLSL");
 		}
 

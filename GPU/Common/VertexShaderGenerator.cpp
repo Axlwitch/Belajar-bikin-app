@@ -652,11 +652,11 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 			//       (normal dunia tidak berubah saat kamera bergerak, normal view-space berubah).
 			// v_2 = posisi dunia
 			// v_3 = posisi view-space (untuk normal turunan di FS dan arah ke kamera)
-			// v_4 = normal world-space (highp, fxNormal), dipakai lighting x di FS
+			// v_4 = (normal world-space, 1.0 jika draw punya normal asli else 0.0), dipakai lighting x di FS
 			WRITE(p, "  %sv_1 = vec4(normalizeOr001(mul(vec4(fxNormal, 0.0), u_view).xyz), 0.0);\n", compat.vsOutPrefix);
 			WRITE(p, "  %sv_2 = vec4(worldpos, 1.0);\n", compat.vsOutPrefix);
 			WRITE(p, "  %sv_3 = vec4(viewPos.xyz, 1.0);\n", compat.vsOutPrefix);
-			WRITE(p, "  %sv_4 = vec4(fxNormal, 0.0);\n", compat.vsOutPrefix);
+			WRITE(p, "  %sv_4 = vec4(fxNormal, %s);\n", compat.vsOutPrefix, hasNormal ? "1.0" : "0.0");
 			if (useFlagVarying) {
 				WRITE(p, "  %sflag = %d;\n", compat.vsOutPrefix, vsFlag);
 			}
