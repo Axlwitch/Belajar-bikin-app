@@ -566,6 +566,39 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 			WRITE(p, "  if (flag != 2) return 0.0;\n");
 			WRITE(p, "  return smoothstep(u_near, u_far, abs(v_3.z));\n");
 			WRITE(p, "}\n");
+
+			// ===== x : lighting bersama untuk MODEL (flag 1) dan DUNIA (flag 2) =====
+			// Arah cahaya + normal = world space. Posisi lampu titik = VIEW space (v_2 model tidak valid).
+			// Normal model dari v_4 (diisi VS), normal dunia dari turunan v_2.
+			// Turunan dihitung sebelum percabangan supaya valid (uniform control flow).
+			p.C(R"GLSL(
+#define X_DIR    vec3(0.4, 0.8, 0.3)
+#define X_COLOR  vec3(1.0, 0.95, 0.85)
+#define X_SKY    vec3(0.55, 0.60, 0.70)
+#define X_GROUND vec3(0.25, 0.22, 0.20)
+#define X_POS    vec3(0.0, 250.0, -405.0)
+#define X_FADE_NEAR 800.0
+#define X_FADE_FAR  2500.0
+highp vec3 xNormal() {
+  highp vec3 n  = cross(dFdx(v_2.xyz), dFdy(v_2.xyz));
+  highp vec3 nv = cross(dFdx(v_3.xyz), dFdy(v_3.xyz));
+  if (flag == 1) {
+    highp float l = dot(v_4.xyz, v_4.xyz);
+    return l > 0.0 ? v_4.xyz * inversesqrt(l) : vec3(0.0, 1.0, 0.0);
+  }
+  if (dot(nv, v_3.xyz) > 0.0) n = -n;
+  highp float l2 = dot(n, n);
+  return l2 > 0.0 ? n * inversesqrt(l2) : vec3(0.0, 1.0, 0.0);
+}
+highp vec3 xLight(highp vec3 Nw, highp vec3 Pw) {
+  highp vec3 amb = mix(X_GROUND, X_SKY, Nw.y * 0.5 + 0.5);
+  highp float d = max(dot(Nw, normalize(X_DIR)), 0.0);
+  highp float dist = length(X_POS - Pw);
+  highp float att = 1.0 / (1.0 + 0.00001 * dist * dist);
+  att *= 1.0 - smoothstep(X_FADE_NEAR, X_FADE_FAR, length(v_3.xyz));
+  return amb + X_COLOR * d + X_COLOR * att * 0.5;
+}
+)GLSL");
 		}
 
 		if (!enableFragmentTestCache) {
@@ -1011,6 +1044,11 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 		} else {
 			// No texture mapping
 			WRITE(p, "  vec4 v = v_color0%s;\n", secondary);
+		}
+
+		// x: lighting bersama model & dunia, sebelum fog. flag 0 (through/UI/partikel) dilewati.
+		if (compat.glslES30) {
+			p.C("  if (flag != 0) v.rgb = clamp(v.rgb * xLight(xNormal(), v_3.xyz), 0.0, 1.0);\n");
 		}
 
 		if (enableFog) {
