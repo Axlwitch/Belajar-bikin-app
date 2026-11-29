@@ -565,6 +565,13 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 		WRITE(p, "}\n");
 	}
 
+	// OpenGL ES 3.x: samakan perilaku dengan Vulkan (baris 'invariant gl_Position;' di atas) supaya
+	// posisi/depth identik antar varian shader. Mencegah z-fighting (kedip/kotak-kotak) pada game yang
+	// menumpuk lapisan tekstur di bidang yang sama dengan pass berbeda.
+	if (ShaderLanguageIsOpenGL(compat.shaderLanguage) && compat.glslES30) {
+		WRITE(p, "invariant gl_Position;\n");
+	}
+
 	if (ShaderLanguageIsOpenGL(compat.shaderLanguage) || compat.shaderLanguage == GLSL_VULKAN) {
 		WRITE(p, "void main() {\n");
 	} else if (compat.shaderLanguage == HLSL_D3D11) {
